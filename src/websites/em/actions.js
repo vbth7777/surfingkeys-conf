@@ -48,12 +48,8 @@ actions.em.openCurrentVideoWithMPV = () => {
   actions.iw.copyAndPlayVideo(actions.iw.getIdIwara(url))
 }
 actions.em.openVideoWithMPV = () => {
-  util.createHints("*[href*='erommdtube.com/movies/']", function (element) {
-    actions.getDOM(element.href, function (s, res) {
-      debugger
-      const url = res.querySelector('[href*="iwara.tv"]').href
-      actions.iw.copyAndPlayVideo(actions.iw.getIdIwara(url))
-    })
+  util.createHints("*[href*='erommdtube.com/movies/']", (element) => {
+    util.playWithMpv(element.href)
   })
 }
 export default actions.em

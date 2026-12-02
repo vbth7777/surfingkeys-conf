@@ -4,6 +4,16 @@ import api from "../../api.js"
 import priv from "../../conf.priv.js"
 import util from "../../util.js"
 import actions from "../global/actions.js"
+import {
+  applyCardVisualState,
+  initInfiniteScroll,
+  injectIwaraStyles,
+  isVideoSeen,
+  loadFollowingCreators,
+  markSeenId,
+  toggleQueueHudVisibility,
+  updateQueueHud,
+} from "./enhancements.js"
 
 const { tabOpenLink, Front, Hints, Normal, RUNTIME } = api
 
@@ -19,15 +29,13 @@ const syncPlayingHighlights = () => {
     if (!card) return
 
     if (playingIds.has(id)) {
-      if (!card.classList.contains("playing")) {
-        card.classList.add("playing")
-        card.style.backgroundColor = "blue"
-      }
-    } else if (card.classList.contains("playing")) {
+      card.classList.add("playing")
+    } else {
       card.classList.remove("playing")
-      card.style.backgroundColor = ""
     }
+    applyCardVisualState(card, id)
   })
+  updateQueueHud(playingIds)
 }
 
 const scheduleSyncHighlights = () => {
@@ -39,6 +47,7 @@ const scheduleSyncHighlights = () => {
 const markVideoAsPlaying = (id) => {
   if (!id) return
   playingIds.add(id)
+  markSeenId(id)
   scheduleSyncHighlights()
 }
 
@@ -49,7 +58,10 @@ const refreshPlayingUrls = async () => {
     if (Array.isArray(urls)) {
       urls.forEach((url) => {
         const id = actions.iw.getIdIwara(url)
-        if (id) playingIds.add(id)
+        if (id) {
+          playingIds.add(id)
+          markSeenId(id)
+        }
       })
     }
     if (
@@ -67,6 +79,10 @@ const refreshPlayingUrls = async () => {
 
 const startIwaraHighlightWatcher = () => {
   if (!window.location.hostname.includes("iwara.tv")) return
+
+  injectIwaraStyles()
+  loadFollowingCreators(scheduleSyncHighlights)
+  initInfiniteScroll()
 
   let polling = false
   const poll = async () => {
@@ -163,7 +179,7 @@ actions.iw.setSocket = () => {
 startIwaraHighlightWatcher()
 
 actions.iw.getIdIwara = (url) => {
-  const match = url.match(/iwara.tv\/video\/([^\/]+)/)
+  const match = url.match(/iwara\.tv\/videos?\/([^/?#]+)/i)
   return match ? match[1] : url
 }
 actions.iw.getJSON = (url, callback, xVersionHeader = "", headers = {}) => {
@@ -509,6 +525,21 @@ actions.iw.GoToMmdFansVid = (title, config) => {
     window.open(openUrl)
   })
 }
+actions.iw.playUnseenVideosOnPage = () => {
+  const unseenIds = Array.from(
+    document.querySelectorAll('.videoTeaser a[href*="/video/"]'),
+  )
+    .map((a) => actions.iw.getIdIwara(a.href))
+    .filter((id, idx, arr) => id && arr.indexOf(id) === idx && !isVideoSeen(id))
+
+  unseenIds.forEach((id) => actions.iw.copyAndPlayVideo(id))
+  api.Front.showBanner(`Queued ${unseenIds.length} unseen videos`)
+}
+
+actions.iw.toggleQueueHud = () => {
+  toggleQueueHudVisibility()
+}
+
 actions.iw.getVideoTitle = async (id) =>
   await fetch(`https://api.iwara.tv/video/${id}`)
     .then((response) => response.json())

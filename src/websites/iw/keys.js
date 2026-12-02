@@ -86,6 +86,20 @@ export default [
     },
   },
   {
+    alias: "pau",
+    description: "Play All Unseen Videos On Page By MPV",
+    callback: () => {
+      webActions.playUnseenVideosOnPage()
+    },
+  },
+  {
+    alias: "qh",
+    description: "Toggle MPV Queue HUD",
+    callback: () => {
+      webActions.toggleQueueHud()
+    },
+  },
+  {
     alias: "m",
     description: "Search The Video On MMDFans",
     callback: async () => {

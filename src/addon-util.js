@@ -36,46 +36,89 @@ util.convertToSHA1 = async (str) => {
   const hashHex = hashArray.map((b) => b.toString(16).padStart(2, "0")).join("")
   return hashHex
 }
-util.playWithMpv = async (url, pageUrl = null, accessToken = null) => {
-  let targetUrl = url
-  let targetPageUrl = pageUrl
+const MOVIE_SITE_RE = /^https?:\/\/(?:www\.)?(?:oreno3d|erommdtube)\.com\/movies\/[^/?#]+/i
+const IWARA_VIDEO_RE = /https?:\/\/(?:[^/\s"'<>]+\.)?iwara\.tv\/videos?\/([^/?#\s"'<>]+)/i
+
+const isMovieSiteUrl = (url) =>
+  typeof url === "string" && MOVIE_SITE_RE.test(url)
+
+const normalizeIwaraUrl = (iwaraHref) => {
+  const match = iwaraHref?.match(/iwara\.tv\/videos?\/([^/?#]+)/i)
+  return match ? `https://www.iwara.tv/video/${match[1]}` : iwaraHref
+}
+
+const resolveOrenoOrErommdIwaraUrl = async (movieUrl) => {
+  const cleanTarget = movieUrl.split("#")[0]
+  const cleanCurrent = window.location.href.split("#")[0]
+  if (cleanTarget === cleanCurrent) {
+    const existing = document.querySelector('a[href*="iwara.tv"]')?.href
+    if (existing) return normalizeIwaraUrl(existing)
+  }
+
+  const res = await fetch(movieUrl)
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} fetching ${movieUrl}`)
+  }
+  const htmlText = await res.text()
+  const doc = new DOMParser().parseFromString(htmlText, "text/html")
+  const link = doc.querySelector('a[href*="iwara.tv"]')?.href
+    || htmlText.match(IWARA_VIDEO_RE)?.[0]
+  if (!link) {
+    throw new Error(`No iwara.tv link found on ${movieUrl}`)
+  }
+  return normalizeIwaraUrl(link)
+}
+
+const resolveMpvTarget = async (url, pageUrl = null) => {
   if (isHentaizWatchUrl(url)) {
     Front.showBanner(`Resolving hentaiz video (${url})...`)
-    try {
-      targetUrl = await resolveHentaizM3u8(url)
-      targetPageUrl = targetPageUrl || url
-    } catch (err) {
-      Front.showBanner(`Failed to resolve hentaiz video: ${err.message}`)
-      console.error(err)
-      return
+    return {
+      url: await resolveHentaizM3u8(url),
+      pageUrl: pageUrl || url,
     }
   }
-  Front.showBanner(`Opening with mpv (${targetUrl})...`)
+  if (isMovieSiteUrl(url)) {
+    Front.showBanner(`Resolving iwara link (${url})...`)
+    return {
+      url: await resolveOrenoOrErommdIwaraUrl(url),
+      pageUrl: pageUrl || url,
+    }
+  }
+  return { url, pageUrl }
+}
+
+util.playWithMpv = async (url, pageUrl = null, accessToken = null) => {
+  let resolved
+  try {
+    resolved = await resolveMpvTarget(url, pageUrl)
+  } catch (err) {
+    Front.showBanner(`Failed to resolve video: ${err.message}`)
+    console.error(err)
+    return
+  }
+  Front.showBanner(`Opening with mpv (${resolved.url})...`)
   fetch("http://localhost:9789/api", {
     method: "post",
     body: new URLSearchParams({
-      url: targetUrl,
-      pageUrl: targetPageUrl,
+      url: resolved.url,
+      pageUrl: resolved.pageUrl,
       accessToken,
     }),
   }).catch((err) => console.error(err))
 }
 util.playAsyncWithMpv = async (url) => {
-  let targetUrl = url
-  if (isHentaizWatchUrl(url)) {
-    Front.showBanner(`Resolving hentaiz video (${url})...`)
-    try {
-      targetUrl = await resolveHentaizM3u8(url)
-    } catch (err) {
-      Front.showBanner(`Failed to resolve hentaiz video: ${err.message}`)
-      console.error(err)
-      return
-    }
+  let resolved
+  try {
+    resolved = await resolveMpvTarget(url)
+  } catch (err) {
+    Front.showBanner(`Failed to resolve video: ${err.message}`)
+    console.error(err)
+    return
   }
-  Front.showBanner(`Opening with mpv (${targetUrl})...`)
+  Front.showBanner(`Opening with mpv (${resolved.url})...`)
   fetch("http://localhost:9789/api/async-run", {
     method: "post",
-    body: new URLSearchParams({ url: targetUrl }),
+    body: new URLSearchParams({ url: resolved.url }),
   }).catch((err) => console.error(err))
 }
 util.sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))

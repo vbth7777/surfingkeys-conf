@@ -23,7 +23,7 @@ actions.or.openCurrentVideoWithIwara = () => {
   }
 }
 actions.or.openWithIwara = () => {
-  util.createHints("*[href*='erommdtube.com/movies/']", function (element) {
+  util.createHints("*[href*='oreno3d.com/movies/']", function (element) {
     actions.getDOM(element.href, function (s, res) {
       if (s) {
         api.Front.showPopup("Error:" + s)
@@ -35,7 +35,7 @@ actions.or.openWithIwara = () => {
   })
 }
 actions.or.openWithMMDFans = () => {
-  util.createHints("*[href*='erommdtube.com/movies/']", function (element) {
+  util.createHints("*[href*='oreno3d.com/movies/']", function (element) {
     const title = element.querySelector(".main__list-title").innerText
     actions.iw.GoToMmdFansVid(title)
   })
@@ -49,11 +49,8 @@ actions.or.openCurrentVideoWithMPV = () => {
   actions.iw.copyAndPlayVideo(actions.iw.getIdIwara(url))
 }
 actions.or.openVideoWithMPV = () => {
-  util.createHints("*[href*='erommdtube.com/movies/']", function (element) {
-    actions.getDOM(element.href, function (s, res) {
-      const url = res.querySelector('[href*="iwara.tv"]').href
-      actions.iw.copyAndPlayVideo(actions.iw.getIdIwara(url))
-    })
+  util.createHints("*[href*='oreno3d.com/movies/']", (element) => {
+    util.playWithMpv(element.href)
   })
 }
 

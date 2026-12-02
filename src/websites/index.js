@@ -40,10 +40,6 @@ export default [
     keys: youtubeKeys,
   },
   {
-    domain: "iwara.tv",
-    keys: iwKeys,
-  },
-  {
     domain: "nhentai.net",
     keys: nhKeys,
   },
