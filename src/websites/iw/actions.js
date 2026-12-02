@@ -7,44 +7,118 @@ import actions from "../global/actions.js"
 
 const { tabOpenLink, Front, Hints, Normal, RUNTIME } = api
 
-const changeColorForPlayingUrl = (id) => {
-  Array.from(document.querySelectorAll("div.videoTeaser>a")).forEach((el) => {
-    if (el.href.includes(id)) {
-      el.parentElement.style.backgroundColor = "blue"
-      el.parentElement.classList.add("playing")
+const playingIds = new Set()
+let syncScheduled = false
+
+const syncPlayingHighlights = () => {
+  syncScheduled = false
+  const links = document.querySelectorAll('.videoTeaser a[href*="/video/"]')
+  links.forEach((el) => {
+    const id = actions.iw.getIdIwara(el.href)
+    const card = el.closest(".videoTeaser") || el.parentElement
+    if (!card) return
+
+    if (playingIds.has(id)) {
+      if (!card.classList.contains("playing")) {
+        card.classList.add("playing")
+        card.style.backgroundColor = "blue"
+      }
+    } else if (card.classList.contains("playing")) {
+      card.classList.remove("playing")
+      card.style.backgroundColor = ""
     }
   })
 }
 
-async function autostart() {
-  if (window.location.href.includes("iwara.tv")) {
-    while (true) {
-      if (document.querySelector(".playing")) {
-        await util.sleep(1000)
-        continue
-      }
-      const urls = await util.getJSON("http://localhost:9789/api/running-urls")
-      console.log(urls)
-      for (const url of urls) {
+const scheduleSyncHighlights = () => {
+  if (syncScheduled) return
+  syncScheduled = true
+  requestAnimationFrame(syncPlayingHighlights)
+}
+
+const markVideoAsPlaying = (id) => {
+  if (!id) return
+  playingIds.add(id)
+  scheduleSyncHighlights()
+}
+
+const refreshPlayingUrls = async () => {
+  try {
+    const urls = await util.getJSON("http://localhost:9789/api/running-urls")
+    playingIds.clear()
+    if (Array.isArray(urls)) {
+      urls.forEach((url) => {
         const id = actions.iw.getIdIwara(url)
-        // changeColorForPlayingUrl(id)
-        if (!actions.iw.getSocket()) {
-          actions.iw.setSocket()
-          const socket = actions.iw.getSocket()
-          const handleOpen = () => {
-            changeColorForPlayingUrl(id)
-            socket.removeEventListener("open", handleOpen)
-          }
-          socket.addEventListener("open", handleOpen)
-        } else {
-          changeColorForPlayingUrl(id)
-        }
-      }
-      await util.sleep(1000)
+        if (id) playingIds.add(id)
+      })
     }
+    if (
+      playingIds.size > 0
+      && (!actions.iw.getSocket()
+        || actions.iw.getSocket().readyState > WebSocket.OPEN)
+    ) {
+      actions.iw.setSocket()
+    }
+    scheduleSyncHighlights()
+  } catch {
+    // mpvServer may be offline; retry on next poll
   }
 }
-autostart()
+
+const startIwaraHighlightWatcher = () => {
+  if (!window.location.hostname.includes("iwara.tv")) return
+
+  let polling = false
+  const poll = async () => {
+    if (polling || document.hidden) return
+    polling = true
+    await refreshPlayingUrls()
+    polling = false
+  }
+
+  poll()
+  setInterval(poll, 1500)
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) poll()
+  })
+
+  window.addEventListener("popstate", () => {
+    scheduleSyncHighlights()
+    poll()
+  })
+
+  const origPushState = window.history.pushState
+  window.history.pushState = function pushState(...args) {
+    origPushState.apply(this, args)
+    scheduleSyncHighlights()
+    poll()
+  }
+
+  const origReplaceState = window.history.replaceState
+  window.history.replaceState = function replaceState(...args) {
+    origReplaceState.apply(this, args)
+    scheduleSyncHighlights()
+  }
+
+  const observer = new MutationObserver((mutations) => {
+    const hasAddedNodes = mutations.some((m) => m.addedNodes.length > 0)
+    if (hasAddedNodes) {
+      scheduleSyncHighlights()
+    }
+  })
+
+  const startObserver = () => {
+    if (document.body) {
+      observer.observe(document.body, { childList: true, subtree: true })
+    }
+  }
+  if (document.body) {
+    startObserver()
+  } else {
+    document.addEventListener("DOMContentLoaded", startObserver, { once: true })
+  }
+}
 
 actions.iw = {
   socket: null,
@@ -52,23 +126,41 @@ actions.iw = {
 }
 actions.iw.getSocket = () => actions.iw.socket
 actions.iw.setSocket = () => {
-  actions.iw.socket = new WebSocket("ws://localhost:9790")
-  actions.iw.socket.addEventListener("message", (res) => {
-    const data = JSON.parse(res.data)
-    if (data.isContinue) {
-      const video = document.querySelector(
-        `[href*="${actions.iw.getIdIwara(data.url)}"]`,
-      )
-      if (video) {
-        video.parentElement.style.backgroundColor = ""
+  if (
+    actions.iw.socket
+    && actions.iw.socket.readyState <= WebSocket.OPEN
+  ) {
+    return
+  }
+  const socket = new WebSocket("ws://localhost:9790")
+  actions.iw.socket = socket
+  socket.addEventListener("open", () => {
+    scheduleSyncHighlights()
+  })
+  socket.addEventListener("message", (res) => {
+    try {
+      const data = JSON.parse(res.data)
+      if (data.isContinue && data.url) {
+        playingIds.delete(actions.iw.getIdIwara(data.url))
+        scheduleSyncHighlights()
       }
-      // Array.from(document.querySelectorAll('div.videoTeaser')).forEach(el => {
-      //   if (el.querySelector('a').href.includes(data.url))
-      //     el.style.backgroundColor = ''
-      // })
+    } catch {
+      // ignore malformed ws message
+    }
+  })
+  socket.addEventListener("close", () => {
+    if (actions.iw.socket === socket) {
+      actions.iw.socket = null
+    }
+  })
+  socket.addEventListener("error", () => {
+    if (actions.iw.socket === socket) {
+      actions.iw.socket = null
     }
   })
 }
+
+startIwaraHighlightWatcher()
 
 actions.iw.getIdIwara = (url) => {
   const match = url.match(/iwara.tv\/video\/([^\/]+)/)
@@ -232,17 +324,8 @@ actions.iw.copyAndPlayVideo = async (id, index = 0, isPlayWithMpv = true) => {
     url.match(/file\/.+\?/g)[0].replace(/file\/|\?/g, "")
   const getExpire = (url) =>
     url.match("expires=.+&")[0].replace(/expires=|&/g, "")
-  if (!actions.iw.getSocket()) {
-    actions.iw.setSocket()
-    const socket = actions.iw.getSocket()
-    const handleOpen = () => {
-      changeColorForPlayingUrl(id)
-      socket.removeEventListener("open", handleOpen)
-    }
-    socket.addEventListener("open", handleOpen)
-  } else {
-    changeColorForPlayingUrl(id)
-  }
+  actions.iw.setSocket()
+  markVideoAsPlaying(id)
 
   const urlVideo = `https://www.iwara.tv/video/${id}`
   // api.Clipboard.write(urlVideo);
