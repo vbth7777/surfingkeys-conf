@@ -1,6 +1,16 @@
+import os from "os"
 import path from "path"
 import { fileURLToPath } from "url"
-import platforms from "platform-folders"
+
+const getConfigHome = () => {
+  if (process.platform === "win32") {
+    return process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming")
+  }
+  if (process.platform === "darwin") {
+    return path.join(os.homedir(), "Library", "Application Support")
+  }
+  return process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config")
+}
 
 const gulpfilePath = fileURLToPath(import.meta.url)
 
@@ -12,7 +22,7 @@ const paths = {
   favicons: "assets/favicons",
   faviconsManifest: "favicons.json",
   gulpfile: path.basename(gulpfilePath),
-  installDir: platforms.getConfigHome(),
+  installDir: getConfigHome(),
   srcDir: "src",
   output: "surfingkeys.js",
   pkgJson: "package.json",
