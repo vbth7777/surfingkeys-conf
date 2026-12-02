@@ -8,7 +8,6 @@ import orKeys from "./or/keys.js"
 import vhKeys from "./vh/keys.js"
 import kmKeys from "./km/keys.js"
 import youtubeKeys from "./youtube/keys.js"
-import hzKeys from "./hz/keys.js"
 
 export default [
   {
@@ -55,9 +54,5 @@ export default [
   {
     domain: "kemono.su",
     keys: kmKeys,
-  },
-  {
-    domain: "hentaiz.taxi",
-    keys: hzKeys,
   },
 ]

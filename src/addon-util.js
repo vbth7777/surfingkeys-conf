@@ -2,6 +2,10 @@ import { html } from "uhtml"
 import DOMPurify from "dompurify"
 
 import api from "./api.js"
+import {
+  isHentaizWatchUrl,
+  resolveHentaizM3u8,
+} from "./websites/hz/resolver.js"
 
 const { Hints, RUNTIME, Front } = api
 Hints.style(
@@ -32,18 +36,47 @@ util.convertToSHA1 = async (str) => {
   const hashHex = hashArray.map((b) => b.toString(16).padStart(2, "0")).join("")
   return hashHex
 }
-util.playWithMpv = (url, pageUrl = null, accessToken = null) => {
-  Front.showBanner(`Opening with mpv (${url})...`)
+util.playWithMpv = async (url, pageUrl = null, accessToken = null) => {
+  let targetUrl = url
+  let targetPageUrl = pageUrl
+  if (isHentaizWatchUrl(url)) {
+    Front.showBanner(`Resolving hentaiz video (${url})...`)
+    try {
+      targetUrl = await resolveHentaizM3u8(url)
+      targetPageUrl = targetPageUrl || url
+    } catch (err) {
+      Front.showBanner(`Failed to resolve hentaiz video: ${err.message}`)
+      console.error(err)
+      return
+    }
+  }
+  Front.showBanner(`Opening with mpv (${targetUrl})...`)
   fetch("http://localhost:9789/api", {
     method: "post",
-    body: new URLSearchParams({ url, pageUrl, accessToken }),
+    body: new URLSearchParams({
+      url: targetUrl,
+      pageUrl: targetPageUrl,
+      accessToken,
+    }),
   }).catch((err) => console.error(err))
 }
-util.playAsyncWithMpv = (url) => {
+util.playAsyncWithMpv = async (url) => {
+  let targetUrl = url
+  if (isHentaizWatchUrl(url)) {
+    Front.showBanner(`Resolving hentaiz video (${url})...`)
+    try {
+      targetUrl = await resolveHentaizM3u8(url)
+    } catch (err) {
+      Front.showBanner(`Failed to resolve hentaiz video: ${err.message}`)
+      console.error(err)
+      return
+    }
+  }
+  Front.showBanner(`Opening with mpv (${targetUrl})...`)
   fetch("http://localhost:9789/api/async-run", {
     method: "post",
-    body: new URLSearchParams({ url }),
-  })
+    body: new URLSearchParams({ url: targetUrl }),
+  }).catch((err) => console.error(err))
 }
 util.sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 util.createComicViewer = async (
