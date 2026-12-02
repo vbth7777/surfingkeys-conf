@@ -46,8 +46,13 @@ if (
   typeof window !== "undefined"
   && window.location.hostname.endsWith("haiten.org")
 ) {
+  const handledRequests = new Set()
+
   window.addEventListener("message", async (event) => {
     if (event.data?.type !== MSG_GET_M3U8 || !event.source) return
+    const { requestId } = event.data
+    if (requestId && handledRequests.has(requestId)) return
+    if (requestId) handledRequests.add(requestId)
     try {
       const videoId = new URLSearchParams(window.location.search).get("v")
       if (!videoId) {
@@ -61,14 +66,14 @@ if (
       const streamData = await decryptStreamData(encryptedText, videoId)
       const url = buildMasterM3u8Url(streamData, videoId)
       event.source.postMessage(
-        { type: MSG_M3U8_RESULT, requestId: event.data.requestId, url },
+        { type: MSG_M3U8_RESULT, requestId, url },
         "*",
       )
     } catch (err) {
       event.source.postMessage(
         {
           type: MSG_M3U8_RESULT,
-          requestId: event.data.requestId,
+          requestId,
           error: err.message,
         },
         "*",
@@ -84,16 +89,21 @@ if (
 const requestM3u8FromIframe = (iframe, waitForReady = false, timeoutMs = 15000) =>
   new Promise((resolve, reject) => {
     const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
-    let sent = false
 
     const sendRequest = () => {
-      if (sent || !iframe.contentWindow) return
-      sent = true
+      if (!iframe.contentWindow) return
       iframe.contentWindow.postMessage({ type: MSG_GET_M3U8, requestId }, "*")
     }
 
     let timer
-    const onMessage = (event) => {
+    let retryTimer
+    const cleanup = () => {
+      clearTimeout(timer)
+      clearInterval(retryTimer)
+      window.removeEventListener("message", onMessage)
+    }
+
+    function onMessage(event) {
       if (event.data?.type === MSG_HAITEN_READY) {
         if (event.source === iframe.contentWindow) {
           sendRequest()
@@ -106,8 +116,7 @@ const requestM3u8FromIframe = (iframe, waitForReady = false, timeoutMs = 15000) 
       ) {
         return
       }
-      clearTimeout(timer)
-      window.removeEventListener("message", onMessage)
+      cleanup()
       if (event.data.error) {
         reject(new Error(event.data.error))
       } else {
@@ -116,7 +125,7 @@ const requestM3u8FromIframe = (iframe, waitForReady = false, timeoutMs = 15000) 
     }
 
     timer = setTimeout(() => {
-      window.removeEventListener("message", onMessage)
+      cleanup()
       reject(new Error("Timeout waiting for haiten.org iframe"))
     }, timeoutMs)
 
@@ -124,9 +133,8 @@ const requestM3u8FromIframe = (iframe, waitForReady = false, timeoutMs = 15000) 
     if (!waitForReady) {
       sendRequest()
     } else {
-      iframe.addEventListener("load", () => setTimeout(sendRequest, 200), {
-        once: true,
-      })
+      retryTimer = setInterval(sendRequest, 300)
+      iframe.addEventListener("load", sendRequest, { once: true })
     }
   })
 
@@ -170,7 +178,8 @@ const fetchEmbedUrlFromWatchPage = async (watchUrl) => {
 
 const resolveViaHiddenIframe = async (embedUrl) => {
   const iframe = document.createElement("iframe")
-  iframe.style.display = "none"
+  iframe.style.cssText =
+    "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px;top:-9999px;"
   iframe.src = embedUrl
   document.body.appendChild(iframe)
   try {
