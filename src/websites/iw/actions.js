@@ -11,8 +11,6 @@ import {
   isVideoSeen,
   loadFollowingCreators,
   markSeenId,
-  toggleQueueHudVisibility,
-  updateQueueHud,
 } from "./enhancements.js"
 
 const { tabOpenLink, Front, Hints, Normal, RUNTIME } = api
@@ -35,7 +33,6 @@ const syncPlayingHighlights = () => {
     }
     applyCardVisualState(card, id)
   })
-  updateQueueHud(playingIds)
 }
 
 const scheduleSyncHighlights = () => {
@@ -534,10 +531,6 @@ actions.iw.playUnseenVideosOnPage = () => {
 
   unseenIds.forEach((id) => actions.iw.copyAndPlayVideo(id))
   api.Front.showBanner(`Queued ${unseenIds.length} unseen videos`)
-}
-
-actions.iw.toggleQueueHud = () => {
-  toggleQueueHudVisibility()
 }
 
 actions.iw.getVideoTitle = async (id) =>

@@ -1,6 +1,5 @@
 const SEEN_STORAGE_KEY = "sk_iw_seen_ids"
 const FOLLOWING_CACHE_KEY = "sk_iw_following_cache"
-const HUD_COLLAPSED_KEY = "sk_iw_hud_collapsed"
 const FOLLOWING_TTL_MS = 30 * 60 * 1000
 const MAX_SEEN_IDS = 5000
 
@@ -100,81 +99,6 @@ export const injectIwaraStyles = () => {
     .sk-iw-badge--seen {
       background: rgba(15, 23, 42, 0.85);
       color: #cbd5e1;
-    }
-
-    /* Floating Mini-Queue HUD */
-    #sk-iw-hud {
-      position: fixed;
-      right: 16px;
-      bottom: 16px;
-      z-index: 9998;
-      min-width: 220px;
-      max-width: 320px;
-      background: rgba(15, 23, 42, 0.92);
-      color: #f8fafc;
-      border: 1px solid rgba(148, 163, 184, 0.25);
-      border-radius: 10px;
-      padding: 10px 12px;
-      font-family: system-ui, -apple-system, sans-serif;
-      font-size: 12px;
-      backdrop-filter: blur(8px);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-    }
-    #sk-iw-hud.sk-iw-hud--hidden {
-      display: none;
-    }
-    .sk-iw-hud__header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      font-weight: 600;
-    }
-    .sk-iw-hud__title {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .sk-iw-hud__dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #64748b;
-      flex-shrink: 0;
-    }
-    .sk-iw-hud__dot--active {
-      background: #22c55e;
-      box-shadow: 0 0 8px #22c55e;
-    }
-    .sk-iw-hud__toggle {
-      background: transparent;
-      border: none;
-      color: #94a3b8;
-      cursor: pointer;
-      font-size: 14px;
-      line-height: 1;
-      padding: 0 4px;
-    }
-    .sk-iw-hud__body {
-      margin-top: 8px;
-      max-height: 160px;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .sk-iw-hud__item {
-      color: #cbd5e1;
-      text-decoration: none;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      padding: 2px 4px;
-      border-radius: 4px;
-    }
-    .sk-iw-hud__item:hover {
-      background: rgba(255, 255, 255, 0.08);
-      color: #fff;
     }
   `
   document.head?.appendChild(style)
@@ -295,97 +219,160 @@ export const applyCardVisualState = (card, videoId) => {
   }
 }
 
-let hudCollapsed = localStorage.getItem(HUD_COLLAPSED_KEY) === "true"
-
-export const updateQueueHud = (playingIds) => {
-  if (!document.body) return
-  let hud = document.getElementById("sk-iw-hud")
-  if (!hud) {
-    hud = document.createElement("div")
-    hud.id = "sk-iw-hud"
-    hud.innerHTML = `
-      <div class="sk-iw-hud__header">
-        <div class="sk-iw-hud__title">
-          <span class="sk-iw-hud__dot"></span>
-          <span class="sk-iw-hud__label">MPV Queue: 0</span>
-        </div>
-        <button class="sk-iw-hud__toggle" type="button" title="Toggle HUD">−</button>
-      </div>
-      <div class="sk-iw-hud__body"></div>
-    `
-    hud.querySelector(".sk-iw-hud__toggle").addEventListener("click", () => {
-      hudCollapsed = !hudCollapsed
-      localStorage.setItem(HUD_COLLAPSED_KEY, String(hudCollapsed))
-      updateQueueHud(playingIds)
-    })
-    document.body.appendChild(hud)
-  }
-
-  const count = playingIds.size
-  const dot = hud.querySelector(".sk-iw-hud__dot")
-  const label = hud.querySelector(".sk-iw-hud__label")
-  const body = hud.querySelector(".sk-iw-hud__body")
-  const toggleBtn = hud.querySelector(".sk-iw-hud__toggle")
-
-  dot.classList.toggle("sk-iw-hud__dot--active", count > 0)
-  label.textContent = `MPV Queue: ${count}`
-  toggleBtn.textContent = hudCollapsed ? "+" : "−"
-  body.style.display = hudCollapsed ? "none" : "flex"
-
-  if (!hudCollapsed) {
-    body.innerHTML = ""
-    Array.from(playingIds).slice(0, 10).forEach((id, idx) => {
-      const a = document.createElement("a")
-      a.className = "sk-iw-hud__item"
-      a.href = `https://www.iwara.tv/video/${id}`
-      a.textContent = `${idx === 0 ? "▶" : "•"} ${id}`
-      body.appendChild(a)
-    })
-  }
+const formatCount = (n) => {
+  if (typeof n !== "number") return "0"
+  if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}K`
+  return String(n)
 }
 
-export const toggleQueueHudVisibility = () => {
-  const hud = document.getElementById("sk-iw-hud")
-  if (hud) {
-    hud.classList.toggle("sk-iw-hud--hidden")
+const formatDuration = (sec) => {
+  if (typeof sec !== "number" || sec <= 0) return "0:00"
+  const m = Math.floor(sec / 60)
+  const s = Math.floor(sec % 60)
+  return `${m}:${String(s).padStart(2, "0")}`
+}
+
+const formatRelativeTime = (iso) => {
+  if (!iso) return ""
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000))
+  if (diffSec < 3600) return `${Math.max(1, Math.floor(diffSec / 60))} min. ago`
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} hr. ago`
+  const days = Math.floor(diffSec / 86400)
+  if (days < 30) return `${days} day${days > 1 ? "s" : ""} ago`
+  const months = Math.floor(days / 30)
+  if (months < 12) return `${months} mo. ago`
+  const years = Math.floor(months / 12)
+  return `${years} yr. ago`
+}
+
+const EYE_SVG = '<svg aria-hidden="true" focusable="false" class="svg-inline--fa fa-eye" viewBox="0 0 576 512"><path fill="currentColor" d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg>'
+const HEART_SVG = '<svg aria-hidden="true" focusable="false" class="svg-inline--fa fa-heart" viewBox="0 0 512 512"><path fill="currentColor" d="M47.6 300.4L228.3 469.1c7.5 7 17.4 10.9 27.7 10.9s20.2-3.9 27.7-10.9L464.4 300.4c30.4-28.3 47.6-68 47.6-109.5v-5.8c0-69.9-50.5-129.5-119.4-141C347 36.5 300.6 51.4 268 84L256 96 244 84c-32.6-32.6-79-47.5-124.6-39.9C50.5 55.6 0 115.2 0 185.1v5.8c0 41.5 17.2 81.2 47.6 109.5z"/></svg>'
+const CLOCK_SVG = '<svg aria-hidden="true" focusable="false" class="svg-inline--fa fa-clock" viewBox="0 0 512 512"><path fill="currentColor" d="M256 512C114.6 512 0 397.4 0 256S114.6 0 256 0S512 114.6 512 256s-114.6 256-256 256zM232 120V256c0 8 4 15.5 10.7 20l96 64c11 7.4 25.9 4.4 33.3-6.7s4.4-25.9-6.7-33.3L280 243.2V120c0-13.3-10.7-24-24-24s-24 10.7-24 24z"/></svg>'
+
+const attachThumbnailHoverPreview = (thumbLink, file, staticSrc) => {
+  const targetImg = thumbLink.querySelector("img")
+  if (!file?.id || !targetImg) return
+  const numThumbs = file.numThumbnails || 12
+  let timer = null
+  let frameIdx = 0
+
+  const startSlideshow = () => {
+    if (timer) return
+    timer = setInterval(() => {
+      frameIdx = (frameIdx + 1) % numThumbs
+      targetImg.src = `//i.iwara.tv/image/thumbnail/${file.id}/thumbnail-${String(frameIdx).padStart(2, "0")}.jpg`
+    }, 450)
   }
+
+  thumbLink.addEventListener("mouseenter", () => {
+    if (file.animatedPreview) {
+      targetImg.src = `//i.iwara.tv/image/original/${file.id}/preview.webp`
+    } else {
+      startSlideshow()
+    }
+  })
+
+  thumbLink.addEventListener("mouseleave", () => {
+    if (timer) {
+      clearInterval(timer)
+      timer = null
+    }
+    targetImg.src = staticSrc
+  })
 }
 
 const createVideoTeaserElement = (video) => {
+  const videoUrl = `/video/${video.id}/${video.slug || ""}`
   const thumbFile = video.file?.id
     ? `//i.iwara.tv/image/thumbnail/${video.file.id}/thumbnail-${String(video.thumbnail || 0).padStart(2, "0")}.jpg`
     : ""
   const col = document.createElement("div")
-  col.className = "col-6 col-sm-4 col-md-3 mb-4 sk-iw-appended"
+  col.className = "col-6 col-sm-4 col-md-3 page-videoList__item sk-iw-appended"
   const teaser = document.createElement("div")
   teaser.className = "videoTeaser videoTeaser--author"
 
   const thumbLink = document.createElement("a")
   thumbLink.className = "videoTeaser__thumbnail"
-  thumbLink.href = `/video/${video.id}/${video.slug || ""}`
+  thumbLink.href = videoUrl
   if (thumbFile) {
     const img = document.createElement("img")
     img.src = thumbFile
     img.className = "image image--default"
     img.loading = "lazy"
     thumbLink.appendChild(img)
+    attachThumbnailHoverPreview(thumbLink, video.file, thumbFile)
+  }
+
+  const viewsEl = document.createElement("div")
+  viewsEl.className = "views"
+  viewsEl.innerHTML = `<div class="text text--white text--tiny text--bold"><div class="icon">${EYE_SVG}</div> ${formatCount(video.numViews)}</div>`
+  thumbLink.appendChild(viewsEl)
+
+  const likesEl = document.createElement("div")
+  likesEl.className = "likes"
+  likesEl.innerHTML = `<div class="text text--white text--tiny text--bold"><div class="icon">${HEART_SVG}</div> ${formatCount(video.numLikes)}</div>`
+  thumbLink.appendChild(likesEl)
+
+  if (video.file?.duration) {
+    const durEl = document.createElement("div")
+    durEl.className = "duration"
+    durEl.innerHTML = `<div class="text text--white text--tiny text--bold"><div class="icon">${CLOCK_SVG}</div> ${formatDuration(video.file.duration)}</div>`
+    thumbLink.appendChild(durEl)
+  }
+
+  if (video.rating === "ecchi") {
+    const ratingEl = document.createElement("div")
+    ratingEl.className = "rating"
+    ratingEl.innerHTML = '<div class="text text--white text--tiny text--black">R-18</div>'
+    thumbLink.appendChild(ratingEl)
   }
 
   const content = document.createElement("div")
   content.className = "videoTeaser__content"
+
   const titleLink = document.createElement("a")
   titleLink.className = "videoTeaser__title"
-  titleLink.href = `/video/${video.id}/${video.slug || ""}`
-  titleLink.textContent = video.title || video.id
+  titleLink.title = video.title || video.id
+  titleLink.href = videoUrl
+  const titleText = document.createElement("div")
+  titleText.className = "text text--text text--bold"
+  titleText.textContent = video.title || video.id
+  titleLink.appendChild(titleText)
 
   const bottom = document.createElement("div")
   bottom.className = "videoTeaser__bottom"
   if (video.user?.username) {
+    const profileUrl = `/profile/${video.user.username}`
+    const avatarSrc = video.user.avatar?.id
+      ? `//i.iwara.tv/image/avatar/${video.user.avatar.id}/${video.user.avatar.name}`
+      : "/images/default-avatar.jpg"
+
+    const avatarLink = document.createElement("a")
+    avatarLink.className = "avatar"
+    avatarLink.href = profileUrl
+    avatarLink.innerHTML = `<div class="avatar__outer"><div class="avatar__inner"><img src="${avatarSrc}" class="image image--default" loading="lazy"></div></div>`
+
+    const byline = document.createElement("div")
+    byline.className = "byline"
+
     const authorLink = document.createElement("a")
     authorLink.className = "username"
-    authorLink.href = `/profile/${video.user.username}`
-    authorLink.textContent = video.user.name || video.user.username
-    bottom.appendChild(authorLink)
+    authorLink.title = video.user.name || video.user.username
+    authorLink.href = profileUrl
+    const authorText = document.createElement("div")
+    authorText.className = "text text--truncate text--small"
+    authorText.textContent = video.user.name || video.user.username
+    authorLink.appendChild(authorText)
+
+    const timeDiv = document.createElement("div")
+    timeDiv.className = "text text--small"
+    timeDiv.textContent = formatRelativeTime(video.createdAt)
+
+    byline.appendChild(authorLink)
+    byline.appendChild(timeDiv)
+    bottom.appendChild(avatarLink)
+    bottom.appendChild(byline)
   }
 
   content.appendChild(titleLink)

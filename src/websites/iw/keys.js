@@ -93,13 +93,6 @@ export default [
     },
   },
   {
-    alias: "qh",
-    description: "Toggle MPV Queue HUD",
-    callback: () => {
-      webActions.toggleQueueHud()
-    },
-  },
-  {
     alias: "m",
     description: "Search The Video On MMDFans",
     callback: async () => {
