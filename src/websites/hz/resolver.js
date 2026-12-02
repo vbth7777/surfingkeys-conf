@@ -54,7 +54,9 @@ if (
     if (requestId && handledRequests.has(requestId)) return
     if (requestId) handledRequests.add(requestId)
     try {
-      const videoId = new URLSearchParams(window.location.search).get("v")
+      const videoId =
+        event.data.videoId
+        || new URLSearchParams(window.location.search).get("v")
       if (!videoId) {
         throw new Error("Missing videoId in iframe URL")
       }
@@ -86,24 +88,33 @@ if (
   }
 }
 
-const requestM3u8FromIframe = (iframe, waitForReady = false, timeoutMs = 15000) =>
+const requestM3u8FromIframe = (
+  iframe,
+  waitForReady = false,
+  videoId = null,
+  timeoutMs = 15000,
+) =>
   new Promise((resolve, reject) => {
     const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
 
     const sendRequest = () => {
       if (!iframe.contentWindow) return
-      iframe.contentWindow.postMessage({ type: MSG_GET_M3U8, requestId }, "*")
+      iframe.contentWindow.postMessage(
+        { type: MSG_GET_M3U8, requestId, videoId },
+        "*",
+      )
     }
 
     let timer
     let retryTimer
+    let onMessage
     const cleanup = () => {
       clearTimeout(timer)
       clearInterval(retryTimer)
       window.removeEventListener("message", onMessage)
     }
 
-    function onMessage(event) {
+    onMessage = (event) => {
       if (event.data?.type === MSG_HAITEN_READY) {
         if (event.source === iframe.contentWindow) {
           sendRequest()
@@ -176,14 +187,13 @@ const fetchEmbedUrlFromWatchPage = async (watchUrl) => {
   return embedUrl
 }
 
-const resolveViaHiddenIframe = async (embedUrl) => {
+const resolveViaHiddenIframe = async (embedUrl, videoId = null) => {
   const iframe = document.createElement("iframe")
-  iframe.style.cssText =
-    "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px;top:-9999px;"
+  iframe.style.cssText = "position:fixed;width:320px;height:240px;opacity:0.01;pointer-events:none;bottom:0;right:0;z-index:-1;"
   iframe.src = embedUrl
   document.body.appendChild(iframe)
   try {
-    return await requestM3u8FromIframe(iframe, true)
+    return await requestM3u8FromIframe(iframe, true, videoId)
   } finally {
     iframe.remove()
   }
@@ -192,12 +202,16 @@ const resolveViaHiddenIframe = async (embedUrl) => {
 export const resolveHentaizM3u8 = async (watchUrl) => {
   const cleanTarget = watchUrl.split("#")[0]
   const cleanCurrent = window.location.href.split("#")[0]
-  if (cleanTarget === cleanCurrent) {
-    const existingIframe = document.querySelector('iframe[src*="haiten.org"]')
-    if (existingIframe?.contentWindow) {
-      return requestM3u8FromIframe(existingIframe, false)
-    }
+  const existingIframe = document.querySelector('iframe[src*="haiten.org"]')
+
+  if (cleanTarget === cleanCurrent && existingIframe?.contentWindow) {
+    return requestM3u8FromIframe(existingIframe, false)
   }
+
   const embedUrl = await fetchEmbedUrlFromWatchPage(watchUrl)
-  return resolveViaHiddenIframe(embedUrl)
+  const targetVideoId = new URL(embedUrl).searchParams.get("v")
+  if (existingIframe?.contentWindow && targetVideoId) {
+    return requestM3u8FromIframe(existingIframe, false, targetVideoId)
+  }
+  return resolveViaHiddenIframe(embedUrl, targetVideoId)
 }
